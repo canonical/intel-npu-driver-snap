@@ -82,6 +82,7 @@ jobs:
         with:
           github_token: ${{ secrets.PE_BOT_PAT }}
           tags: '["${{ matrix.tag }}", "${{ env.LAB_UBUNTU_RELEASE }}"]'
+          check_availability: 'true'
           testflinger_client_id: ${{ secrets.TESTFLINGER_CLIENT_ID }}
           testflinger_secret_key: ${{ secrets.TESTFLINGER_SECRET_KEY }}
 
@@ -151,6 +152,7 @@ jobs:
           release: ${{ env.LAB_UBUNTU_RELEASE }}
           device_context: ${{ steps.device.outputs.details }}
           job_path: ${{ github.workspace }}/job.yaml
+          update_index: false
           outcome: skipped
           provision_outcome: ${{ steps.provision-status.outputs.provisioned == 'true' && 'passed' || steps.provision-status.outputs.provisioned == 'false' && 'failed' || 'unknown' }}
           job_id: ${{ steps.submit.outputs.id }}
