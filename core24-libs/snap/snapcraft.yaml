@@ -1,0 +1,49 @@
+# Builds the npu-libs-2404 bundle: the same linux-npu-driver release as the
+# main snap, built on core24, libraries only. CI unpacks usr/lib from this snap
+# into npu-libs-2404.tar.gz, which the core26 build in snap/ stages under
+# $SNAP/npu-libs-2404 for core24 consumers (the npu-libs slot).
+#
+# Never uploaded to the store. Keep source-tag in sync with snap/snapcraft.yaml;
+# the core26 build fails if the two differ.
+name: intel-npu-driver-libs-2404
+base: core24
+summary: Intel NPU driver libraries built on core24 (CI artifact only)
+description: Not published. See snap/snapcraft.yaml.
+grade: devel
+confinement: strict
+adopt-info: npu-driver
+
+platforms:
+  amd64:
+
+parts:
+  npu-driver:
+    source-type: git
+    source: https://github.com/intel/linux-npu-driver.git
+    source-tag: v1.39.1
+    plugin: cmake
+    cmake-parameters:
+      - -DENABLE_NPU_COMPILER_BUILD=ON
+      - -DCMAKE_INSTALL_PREFIX=/usr
+    override-pull: |
+      craftctl default
+      git submodule update --init --recursive
+      craftctl set version="$(git describe --tags | tr -d 'v')"
+    override-build: |
+      craftctl default
+      git -C "$CRAFT_PART_SRC" describe --tags | tr -d 'v' > "$CRAFT_PART_INSTALL/VERSION"
+    build-packages:
+      - build-essential
+      - git-lfs
+      - libudev-dev
+      - libboost-all-dev
+      - libssl-dev
+    stage-packages:
+      - libtbb12
+    prime:
+      - VERSION
+      - usr/lib/x86_64-linux-gnu
+
+lint:
+  ignore:
+    - library
