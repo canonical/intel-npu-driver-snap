@@ -1,6 +1,7 @@
 # Intel NPU Driver Snap
 
-[![Get it from the Snap Store](https://snapcraft.io/en/light/install.svg)](https://snapcraft.io/intel-npu-driver)
+[![latest/stable](https://img.shields.io/snapcraft/v/intel-npu-driver/latest/stable?label=latest%2Fstable)](https://snapcraft.io/intel-npu-driver)
+[![latest/edge](https://img.shields.io/snapcraft/v/intel-npu-driver/latest/edge?label=latest%2Fedge)](https://snapcraft.io/intel-npu-driver)
 
 Snap recipe for the [Intel NPU user mode driver](https://github.com/intel/linux-npu-driver/). This snap is designed to be a content producer snap providing NPU (neural processing unit) firmware, char device node access, and user-space libraries (including the user mode driver and NPU compiler) for consumption by application snaps. It exposes slots for content consumer snaps to connect with, provides firmware binary blobs for the NPU device, and distributes an app for validating the user space driver (`npu-umd-test`).
 
