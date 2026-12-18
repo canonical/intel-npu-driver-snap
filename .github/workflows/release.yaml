@@ -6,31 +6,39 @@ on:
       - 'snap/**'
       - 'bin/**'
       - 'config/**'
+      - 'core24-libs/**'
+      - 'scripts/**'
       - '.github/workflows/release.yaml'
+      - '.github/workflows/build-snap.yaml'
     branches:
       - "main"
   workflow_dispatch:
 
 jobs:
+  build:
+    name: Build snap
+    uses: ./.github/workflows/build-snap.yaml
+
   release:
     name: Release snap to store
-    runs-on: [self-hosted, linux, X64, xlarge, jammy]
+    needs: build
+    # Only uploads the snap built by the build job.
+    runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.upload.outputs.version }}
       revision: ${{ steps.upload.outputs.revision }}
     steps:
-      - name: Checkout the source
-        uses: actions/checkout@v7
-
-      - name: Find and parse snapcraft.yaml
-        id: snapcraft-yaml
-        uses: snapcrafters/ci/parse-snapcraft-yaml@main
-
-      - name: Build snap
-        uses: snapcore/action-build@v1
-        id: build
+      - name: Download snap artifact
+        uses: actions/download-artifact@v7
         with:
-          path: ${{ steps.snapcraft-yaml.outputs.project-root }}
+          name: ${{ needs.build.outputs.snap-artifact }}
+
+      - name: Locate the snap
+        id: build
+        run: echo "snap=$(ls *.snap)" >> "$GITHUB_OUTPUT"
+
+      - name: Install snapcraft
+        run: sudo snap install snapcraft --classic --channel 9.x/stable
 
       - name: Release to snap store
         id: upload
@@ -49,7 +57,7 @@ jobs:
 
   tag:
     name: Push tag for revision
-    needs: release
+    needs: [build, release]
     if: ${{ github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     permissions:
@@ -57,6 +65,9 @@ jobs:
     steps:
       - name: Checkout the source
         uses: actions/checkout@v7
+        with:
+          # Full history and tags, for the changelog since the last release.
+          fetch-depth: 0
 
       - name: Resolve snap version and revision
         id: snap-info
@@ -87,4 +98,68 @@ jobs:
           else
             git tag -a "${tag_name}" -m "Revision ${SNAP_REVISION}"
             git push origin "${tag_name}"
+          fi
+          echo "tag=${tag_name}" >> "$GITHUB_OUTPUT"
+        id: tag
+
+      # Workflow artifacts expire. Keep the snap uploaded for each revision,
+      # and the core24 libraries it ships, on a GitHub release for that tag.
+      - name: Download snap artifact
+        uses: actions/download-artifact@v7
+        with:
+          name: ${{ needs.build.outputs.snap-artifact }}
+          path: release-assets
+
+      - name: Download npu-libs-2404 artifact
+        uses: actions/download-artifact@v7
+        with:
+          name: npu-libs-2404
+          path: release-assets
+
+      - name: Attach the snap and npu-libs-2404 to a GitHub release
+        shell: bash
+        working-directory: release-assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          sha256sum -c npu-libs-2404.tar.gz.sha256
+          snap_file="$(ls *.snap)"
+          sha256sum "$snap_file" > "$snap_file.sha256"
+          assets=("$snap_file" "$snap_file.sha256" npu-libs-2404.tar.gz npu-libs-2404.tar.gz.sha256)
+
+          # Changelog since the previous revision tag (tags are <version>-rev<N>).
+          prev="$(git tag -l '*-rev*' | grep -vxF "$TAG" \
+            | awk -F'-rev' '$2 < '"${TAG##*-rev}"' {print $2, $0}' | sort -n | tail -1 | cut -d' ' -f2)"
+          version="${TAG%-rev*}"
+          {
+            echo "intel-npu-driver ${version}, store revision ${TAG##*-rev}, released to latest/edge."
+            echo
+            echo "Upstream release notes: [linux-npu-driver v${version}](https://github.com/intel/linux-npu-driver/releases/tag/v${version})"
+            echo
+            if [ -n "$prev" ]; then
+              echo "## Changes since ${prev}"
+              echo
+              git log --no-merges --format='- %s (%h)' "${prev}..${TAG}"
+            else
+              echo "## Changes"
+              echo
+              git log --no-merges --format='- %s (%h)' -n 20 "${TAG}"
+            fi
+            echo
+            echo "## Assets"
+            echo
+            echo "- \`${snap_file}\`: the snap uploaded to the store as this revision"
+            echo "- \`npu-libs-2404.tar.gz\`: the core24 build of the NPU libraries it ships (\`npu-libs\` slot)"
+          } > ../release-notes.md
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${assets[@]}" --clobber
+            gh release edit "$TAG" --notes-file ../release-notes.md
+          else
+            # A pre-release while the revision is only on edge. Once it is on
+            # latest/stable, mark it as a full release:
+            #   gh release edit <tag> --prerelease=false --latest
+            gh release create "$TAG" "${assets[@]}" --title "$TAG" --notes-file ../release-notes.md \
+              --prerelease --latest=false
           fi

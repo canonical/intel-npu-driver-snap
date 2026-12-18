@@ -5,7 +5,7 @@
   ],
   "regexManagers": [
     {
-      "fileMatch": ["^snap/snapcraft\\.yaml$"],
+      "fileMatch": ["^snap/snapcraft\\.yaml$", "^core24-libs/snap/snapcraft\\.yaml$"],
       "matchStrings": [
         "source:\\s+https://github\\.com/(?<depName>[^/]+/[^/]+)\\.git\\s+source-tag:\\s+(?<currentValue>v?[0-9]+\\.[0-9]+\\.[0-9]+)"
       ],

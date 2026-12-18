@@ -6,7 +6,10 @@ on:
       - 'snap/**'
       - 'bin/**'
       - 'config/**'
+      - 'core24-libs/**'
+      - 'scripts/**'
       - '.github/workflows/build.yaml'
+      - '.github/workflows/build-snap.yaml'
     branches: ["**"]
 
 concurrency:
@@ -15,28 +18,29 @@ concurrency:
 
 jobs:
   build:
-    name: Build snap and run smoke tests
-    runs-on: [self-hosted, linux, X64, xlarge, jammy]
+    name: Build snap
     # Only run on PRs from branches in the same repository (not forks)
     # This ensures only trusted sources can trigger this workflow
     if: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+    uses: ./.github/workflows/build-snap.yaml
+
+  smoke-test:
+    name: Run smoke tests
+    needs: build
+    runs-on: [self-hosted, linux, X64, xlarge, jammy]
     steps:
       - name: Checkout the source
         uses: actions/checkout@v7
       - name: Find and parse snapcraft.yaml
         id: snapcraft-yaml
         uses: snapcrafters/ci/parse-snapcraft-yaml@main
-      - name: Build snap
-        uses: snapcore/action-build@v1
+      - name: Download snap artifact
+        uses: actions/download-artifact@v7
+        with:
+          name: ${{ needs.build.outputs.snap-artifact }}
+      - name: Locate the snap
         id: build
-        with:
-          path: ${{ steps.snapcraft-yaml.outputs.project-root }}
-      - name: Upload snap artifact
-        uses: actions/upload-artifact@v7
-        with:
-          name: intel-npu-driver-snap-${{ github.event.pull_request.head.sha || github.sha }}
-          path: ${{ steps.build.outputs.snap }}
-          retention-days: 30
+        run: echo "snap=$(ls *.snap)" >> "$GITHUB_OUTPUT"
       - name: Review the built snap
         uses: diddlesnaps/snapcraft-review-action@v1
         with:
@@ -54,6 +58,14 @@ jobs:
           snap connections intel-npu-driver | grep -w custom-device
           snap connections intel-npu-driver | grep -w kernel-firmware-control
           snap connections intel-npu-driver | grep -w kernel-module-control
+      - name: Check both npu-libs slots
+        shell: bash
+        run: |
+          snap connections intel-npu-driver
+          for d in usr/lib/x86_64-linux-gnu npu-libs-2604/usr/lib/x86_64-linux-gnu; do
+            ls /snap/intel-npu-driver/current/$d/libze_intel_npu.so*
+          done
+          grep -A3 -E '^  npu-libs(-2604)?:' /snap/intel-npu-driver/current/meta/snap.yaml
       - name: Verify that the load-npu-firmware service is enabled
         shell: bash
         run: |

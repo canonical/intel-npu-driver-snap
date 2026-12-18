@@ -1,5 +1,5 @@
 name: intel-npu-driver
-base: core24
+base: core26
 summary: User Mode Driver with Compiler Software for the Intel® NPU
 description: |
   User mode driver (UMD) with compiler for the Intel® NPU software stack.
@@ -29,11 +29,20 @@ slots:
         subsystem: accel
       - kernel: accel6[0-3]
         subsystem: accel
+  # core24 consumers. Libraries come from the core24 build in core24-libs/.
+  # Keep this path unchanged: snapd keeps the read path of existing
+  # connections across refreshes, so moving it breaks connected consumers.
   npu-libs:
     interface: content
     content: npu-libs-2404
     read:
       - $SNAP/usr/lib/x86_64-linux-gnu
+  # core26 consumers. Libraries from this (core26) build.
+  npu-libs-2604:
+    interface: content
+    content: npu-libs-2604
+    read:
+      - $SNAP/npu-libs-2604/usr/lib/x86_64-linux-gnu
 
 plugs:
   intel-npu-plug: # append -plug as plug name cannot match slot name in same snap
@@ -53,6 +62,11 @@ hooks:
 layout:
   /usr/share/vpu:
     bind: $SNAP/usr/share/vpu
+
+# The snap's own binaries are built on core26 and use the core26 libraries.
+# $SNAP/usr/lib holds the core24 build for the npu-libs slot.
+environment:
+  LD_LIBRARY_PATH: $SNAP/npu-libs-2604/usr/lib/x86_64-linux-gnu
 
 apps:
   npu-umd-test:
@@ -98,6 +112,27 @@ parts:
       - libssl-dev
     stage-packages:
       - libtbb12
+    organize:
+      usr/lib/x86_64-linux-gnu: npu-libs-2604/usr/lib/x86_64-linux-gnu
+
+  # Output of core24-libs/ (VERSION + usr/lib/x86_64-linux-gnu), staged at
+  # usr/lib for the npu-libs slot. To build locally, run
+  # scripts/make-npu-libs-2404.sh first (CI uses the same script).
+  npu-libs-2404:
+    after: [npu-driver]
+    plugin: dump
+    source: npu-libs-2404.tar.gz
+    source-type: tar
+    organize:
+      VERSION: usr/share/intel-npu-driver/npu-libs-2404.VERSION
+    override-build: |
+      craftctl default
+      want="$(sed -n 's/^ *source-tag: v//p' "$CRAFT_PROJECT_DIR/snap/snapcraft.yaml" | head -1)"
+      got="$(cat "$CRAFT_PART_INSTALL/VERSION")"
+      if [ "$want" != "$got" ]; then
+        echo "npu-libs-2404 is driver $got, this build is $want" >&2
+        exit 1
+      fi
 
   commands:
     plugin: dump
@@ -119,9 +154,12 @@ lint:
       # explicitly linked to any binary or
       # shared object, but rather dynamically
       # loaded by apps.
-      - usr/lib/x86_64-linux-gnu/libze_validation_layer*
-      - usr/lib/x86_64-linux-gnu/libze_intel_npu*
-      - usr/lib/x86_64-linux-gnu/libze_tracing_layer*
-      - usr/lib/x86_64-linux-gnu/libnpu_driver_compiler*
-      - usr/lib/x86_64-linux-gnu/libtbb*
-      - usr/lib/x86_64-linux-gnu/libhwloc*
+      - npu-libs-2604/usr/lib/x86_64-linux-gnu/libze_validation_layer*
+      - npu-libs-2604/usr/lib/x86_64-linux-gnu/libze_intel_npu*
+      - npu-libs-2604/usr/lib/x86_64-linux-gnu/libze_tracing_layer*
+      - npu-libs-2604/usr/lib/x86_64-linux-gnu/libnpu_driver_compiler*
+      - npu-libs-2604/usr/lib/x86_64-linux-gnu/libtbb*
+      - npu-libs-2604/usr/lib/x86_64-linux-gnu/libhwloc*
+      - npu-libs-2604/usr/lib/x86_64-linux-gnu/libze_loader*
+      # core24 build of the same libraries, for core24 consumers only.
+      - usr/lib/x86_64-linux-gnu/**

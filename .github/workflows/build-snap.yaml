@@ -1,0 +1,87 @@
+name: Build snap (reusable)
+
+# Two-stage build of the intel-npu-driver snap:
+#   1. core24-libs/: the driver libraries built on core24 -> npu-libs-2404.tar.gz
+#   2. snap/: the core26 snap, staging that tarball under $SNAP/npu-libs-2404
+# Called by build.yaml (PRs) and release.yaml.
+
+on:
+  workflow_call:
+    outputs:
+      snap-artifact:
+        description: Name of the artifact holding the core26 snap
+        value: ${{ jobs.build-2604.outputs.snap-artifact }}
+
+jobs:
+  build-2404:
+    name: Build npu-libs-2404 (core24)
+    runs-on: [self-hosted, linux, X64, xlarge, jammy]
+    steps:
+      - name: Checkout the source
+        uses: actions/checkout@v7
+
+      - name: Check the driver version matches snap/snapcraft.yaml
+        shell: bash
+        run: |
+          a="$(sed -n 's/^ *source-tag: //p' snap/snapcraft.yaml | head -1)"
+          b="$(sed -n 's/^ *source-tag: //p' core24-libs/snap/snapcraft.yaml | head -1)"
+          if [ "$a" != "$b" ]; then
+            echo "::error::linux-npu-driver tag differs: snap/ has $a, core24-libs/ has $b"
+            exit 1
+          fi
+
+      - name: Build core24 libraries
+        uses: snapcore/action-build@v1
+        id: build
+        with:
+          path: core24-libs
+
+      - name: Create npu-libs-2404 tarball
+        shell: bash
+        env:
+          SNAP_FILE: ${{ steps.build.outputs.snap }}
+        run: scripts/make-npu-libs-2404.sh "$SNAP_FILE"
+
+      - name: Upload npu-libs-2404 artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: npu-libs-2404
+          path: |
+            npu-libs-2404.tar.gz
+            npu-libs-2404.tar.gz.sha256
+          retention-days: 90
+
+  build-2604:
+    name: Build intel-npu-driver (core26)
+    needs: build-2404
+    runs-on: [self-hosted, linux, X64, xlarge, jammy]
+    outputs:
+      snap-artifact: ${{ steps.artifact.outputs.name }}
+    steps:
+      - name: Checkout the source
+        uses: actions/checkout@v7
+
+      - name: Download npu-libs-2404 artifact
+        uses: actions/download-artifact@v7
+        with:
+          name: npu-libs-2404
+
+      - name: Verify npu-libs-2404 checksum
+        run: sha256sum -c npu-libs-2404.tar.gz.sha256
+
+      - name: Build snap
+        uses: snapcore/action-build@v1
+        id: build
+        with:
+          snapcraft-channel: 9.x/stable
+
+      - name: Name the snap artifact
+        id: artifact
+        run: echo "name=intel-npu-driver-snap-${{ github.event.pull_request.head.sha || github.sha }}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload snap artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.artifact.outputs.name }}
+          path: ${{ steps.build.outputs.snap }}
+          retention-days: 30
