@@ -1,0 +1,70 @@
+name: Release notification
+
+# Posts a summary of the intel-npu-driver release on latest/stable to
+# Mattermost, and makes its GitHub release a full release (it is created as a
+# pre-release when the revision is uploaded to latest/edge). Run it by hand
+# once the revision has been promoted to latest/stable.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to post (default is the release on latest/stable)
+        required: false
+        default: ""
+      channel:
+        description: Mattermost channel handle or @user (default is intel-ai-discussions)
+        required: false
+        default: ""
+      dry_run:
+        description: Post the message but leave the GitHub release unchanged
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+env:
+  # (PE) Intel Kobuk - AIML & Graphics, channel ID y94bony48iyu3bbzizxawpaybh.
+  # Incoming webhooks take the channel handle, not the ID.
+  MATTERMOST_CHANNEL: intel-ai-discussions
+
+jobs:
+  notify:
+    name: Post release to Mattermost
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout the source
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Build message and publish the GitHub release
+        id: message
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TEST_OBSERVER_API_KEY: ${{ secrets.TEST_OBSERVER_API_KEY_PRODUCTION }}
+          TAG: ${{ inputs.tag }}
+          DRY_RUN: ${{ inputs.dry_run && '1' || '' }}
+        run: |
+          set -euo pipefail
+          .github/scripts/release-notification.sh message.md "$TAG"
+          cat message.md >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo "text<<EOF_MESSAGE"
+            cat message.md
+            echo "EOF_MESSAGE"
+          } >> "$GITHUB_OUTPUT"
+      - name: Check out partner-eng-gh-actions
+        uses: actions/checkout@v7
+        with:
+          repository: canonical/partner-eng-gh-actions
+          ref: main
+          token: ${{ secrets.PE_BOT_PAT }}
+          path: .github/actions/partner-eng-gh-actions
+      - name: Post to Mattermost
+        uses: ./.github/actions/partner-eng-gh-actions/.github/actions/mattermost-bot
+        with:
+          webhook_url: ${{ secrets.MATTERMOST_WEBHOOK_URL }}
+          to: ${{ inputs.channel || env.MATTERMOST_CHANNEL }}
+          username: wfrench
+          message: ${{ steps.message.outputs.text }}
