@@ -157,5 +157,9 @@ jobs:
             gh release upload "$TAG" "${assets[@]}" --clobber
             gh release edit "$TAG" --notes-file ../release-notes.md
           else
-            gh release create "$TAG" "${assets[@]}" --title "$TAG" --notes-file ../release-notes.md
+            # A pre-release while the revision is only on edge. Once it is on
+            # latest/stable, mark it as a full release:
+            #   gh release edit <tag> --prerelease=false --latest
+            gh release create "$TAG" "${assets[@]}" --title "$TAG" --notes-file ../release-notes.md \
+              --prerelease --latest=false
           fi
